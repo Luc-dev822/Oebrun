@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbrun: 1000 Levels</title>
+<meta name="claude:search" content="Orbrun is a touch and mouse arcade game with 1000 procedurally generated levels. Drag a glowing ball to collect every orb while dodging bouncing and chasing hazards. Neon look, boss levels every 100 stages, progress is remembered in the browser. Similar to dodge games and bullet-dodging arcade games.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0a0d1a">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+:root{--bg:#0a0d1a;--ink:#e8f1ff;--dim:#7d8bb0;--orb:#3df5d0;--bad:#ff3d6e;--seek:#ffb13d;--pl:#ffffff;--panel:#141a33;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0d1a;--ink:#e8f1ff}}
+:root[data-theme="dark"]{--bg:#0a0d1a;--ink:#e8f1ff}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#hud{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);display:flex;justify-content:space-between;align-items:center;padding:10px 14px;pointer-events:none;font-size:15px}
+#hud b{font-size:24px;font-weight:800;letter-spacing:.5px}
+#hud span{color:var(--dim)}
+#menuBtn{pointer-events:auto;background:var(--panel);color:var(--ink);border:1px solid #2a3566;border-radius:10px;padding:8px 12px;font:inherit}
+#msg{position:fixed;left:0;right:0;top:38%;text-align:center;pointer-events:none;font-size:20px}
+#msg big{display:block;font-size:44px;font-weight:800;margin-bottom:6px}
+#msg small{color:var(--dim);font-size:15px}
+#menu{position:fixed;inset:0;background:rgba(5,7,15,.88);display:none;align-items:center;justify-content:center}
+#menu.on{display:flex}
+.card{background:var(--panel);border:1px solid #2a3566;border-radius:16px;padding:20px;width:min(86vw,320px);text-align:center}
+.card h2{margin:0 0 6px;font-size:26px}
+.card p{margin:0 0 14px;color:var(--dim);font-size:14px}
+.card input{width:100%;box-sizing:border-box;font:inherit;font-size:22px;text-align:center;padding:10px;border-radius:10px;border:1px solid #2a3566;background:var(--bg);color:var(--ink);margin-bottom:10px}
+.card button{width:100%;font:inherit;font-size:17px;padding:12px;border-radius:10px;border:0;margin-top:8px;background:var(--orb);color:#04110e;font-weight:700}
+.card button.alt{background:transparent;color:var(--dim);border:1px solid #2a3566}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div><span>Level</span> <b id="lv">1</b><span> / 1000</span></div><div><span>Orbs</span> <b id="oc">0</b></div><button id="menuBtn">Levels</button></div>
+<div id="msg"></div>
+<div id="menu"><div class="card">
+<h2>Orbrun</h2>
+<p>Drag to move. Collect every orb. Touch a hazard and the level restarts.</p>
+<input id="jump" type="number" min="1" max="1000" inputmode="numeric">
+<button id="go">Go to level</button>
+<button class="alt" id="close">Resume</button>
+<button class="alt" id="reset">Start over from level 1</button>
+</div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1;
+let lvl=1,maxLvl=1,state='ready',deaths=0,flash=0;
+try{lvl=parseInt(localStorage.getItem('orbrun.lvl'))||1;maxLvl=parseInt(localStorage.getItem('orbrun.max'))||lvl}catch(e){}
+lvl=Math.min(1000,Math.max(1,lvl));maxLvl=Math.max(maxLvl,lvl);
+function save(){try{localStorage.setItem('orbrun.lvl',lvl);localStorage.setItem('orbrun.max',maxLvl)}catch(e){}}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let P,orbs,haz,seek,off={x:0,y:0},ptr=null,msgT=0;
+function resize(){dpr=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);setup()}
+function setup(){
+  const r=rng(lvl*9973+7),boss=lvl%100===0;
+  P={x:W/2,y:H*0.86,r:12};
+  const no=Math.min(3+Math.floor(lvl/60),12);
+  orbs=[];
+  for(let i=0;i<no;i++)orbs.push({x:40+r()*(W-80),y:110+r()*(H*0.62-110),p:r()*6});
+  const nh=Math.min(2+Math.floor(lvl/14),26);
+  haz=[];
+  for(let i=0;i<nh;i++){
+    const a=r()*6.283,sp=Math.min(260,45+lvl*0.3+r()*45);
+    let x,y;do{x=30+r()*(W-60);y=100+r()*(H-160)}while(Math.hypot(x-P.x,y-P.y)<130);
+    haz.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:9+r()*9});
+  }
+  if(boss){haz.push({x:W/2,y:H*0.3,vx:90+lvl*0.1,vy:70,r:40})}
+  seek=[];
+  const ns=lvl<20?0:Math.min(Math.floor(lvl/40),8);
+  for(let i=0;i<ns;i++){seek.push({x:r()<.5?30:W-30,y:110,sp:Math.min(95,30+lvl*0.1),r:11})}
+  state='ready';$('lv').textContent=lvl;$('oc').textContent=orbs.length;
+  show(boss?'Boss level '+lvl:'Level '+lvl,'Touch and drag to start');
+}
+function show(a,b){$('msg').innerHTML='<big>'+a+'</big><small>'+(b||'')+'</small>'}
+function hide(){$('msg').innerHTML=''}
+cv.addEventListener('pointerdown',e=>{
+  if($('menu').classList.contains('on'))return;
+  cv.setPointerCapture(e.pointerId);
+  ptr={x:e.clientX,y:e.clientY};off={x:P.x-e.clientX,y:P.y-e.clientY};
+  if(state==='ready'){state='play';hide()}
+});
+cv.addEventListener('pointermove',e=>{if(ptr){ptr.x=e.clientX;ptr.y=e.clientY}});
+const up=()=>{ptr=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function die(){deaths++;flash=1;setup();show('Caught','Touch and drag to retry')}
+function win(){
+  state='won';
+  if(lvl>=1000){show('You beat all 1000 levels','Open Levels to replay any stage');return}
+  lvl++;maxLvl=Math.max(maxLvl,lvl);save();
+  show('Level clear','Next up: '+lvl);
+  setTimeout(()=>{if(state==='won')setup()},900);
+}
+let last=performance.now();
+function tick(t){
+  const dt=Math.min(0.04,(t-last)/1000);last=t;
+  if(state==='play'){
+    if(ptr){P.x+=((ptr.x+off.x)-P.x)*Math.min(1,dt*18);P.y+=((ptr.y+off.y)-P.y)*Math.min(1,dt*18)}
+    P.x=Math.max(P.r,Math.min(W-P.r,P.x));P.y=Math.max(P.r+60,Math.min(H-P.r,P.y));
+    for(const h of haz){
+      h.x+=h.vx*dt;h.y+=h.vy*dt;
+      if(h.x<h.r){h.x=h.r;h.vx=Math.abs(h.vx)}else if(h.x>W-h.r){h.x=W-h.r;h.vx=-Math.abs(h.vx)}
+      if(h.y<h.r+60){h.y=h.r+60;h.vy=Math.abs(h.vy)}else if(h.y>H-h.r){h.y=H-h.r;h.vy=-Math.abs(h.vy)}
+      if(Math.hypot(h.x-P.x,h.y-P.y)<h.r+P.r-3){die();break}
+    }
+    if(state==='play')for(const s of seek){
+      const d=Math.hypot(P.x-s.x,P.y-s.y)||1;s.x+=(P.x-s.x)/d*s.sp*dt;s.y+=(P.y-s.y)/d*s.sp*dt;
+      if(d<s.r+P.r-3){die();break}
+    }
+    if(state==='play'){
+      for(let i=orbs.length-1;i>=0;i--)if(Math.hypot(orbs[i].x-P.x,orbs[i].y-P.y)<P.r+11)orbs.splice(i,1);
+      $('oc').textContent=orbs.length;
+      if(!orbs.length)win();
+    }
+  }
+  draw(t/1000);flash=Math.max(0,flash-dt*3);
+  requestAnimationFrame(tick);
+}
+function glow(x,y,r,c,b){ctx.shadowColor=c;ctx.shadowBlur=b;ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,6.283);ctx.fill();ctx.shadowBlur=0}
+function draw(t){
+  ctx.fillStyle='#0a0d1a';ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='#131a35';ctx.lineWidth=1;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  for(const o of orbs)glow(o.x,o.y,8+Math.sin(t*4+o.p)*2,'#3df5d0',18);
+  for(const h of haz)glow(h.x,h.y,h.r,'#ff3d6e',16);
+  for(const s of seek){glow(s.x,s.y,s.r,'#ffb13d',18);ctx.strokeStyle='#ffb13d';ctx.beginPath();ctx.arc(s.x,s.y,s.r+5+Math.sin(t*6)*2,0,6.283);ctx.stroke()}
+  glow(P.x,P.y,P.r,'#ffffff',22);
+  if(flash>0){ctx.fillStyle='rgba(255,61,110,'+flash*0.35+')';ctx.fillRect(0,0,W,H)}
+}
+$('menuBtn').onclick=()=>{$('jump').value=lvl;$('jump').max=maxLvl;$('menu').classList.add('on')};
+$('close').onclick=()=>$('menu').classList.remove('on');
+$('go').onclick=()=>{
+  let n=parseInt($('jump').value)||1;n=Math.max(1,Math.min(maxLvl,n));
+  lvl=n;save();$('menu').classList.remove('on');setup();
+};
+$('reset').onclick=()=>{lvl=1;maxLvl=1;save();$('menu').classList.remove('on');setup()};
+addEventListener('resize',resize);
+resize();requestAnimationFrame(tick);
+if('serviceWorker' in navigator){try{navigator.serviceWorker.register('./sw.js').catch(function(){})}catch(e){}}
+</script>
+</body>
+</html>
